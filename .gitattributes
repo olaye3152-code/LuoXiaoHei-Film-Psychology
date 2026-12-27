@@ -1,0 +1,3 @@
+# Markdown uses two trailing spaces for intentional line breaks in quotations.
+*.md text eol=lf whitespace=-blank-at-eol
+*.csv text eol=lf

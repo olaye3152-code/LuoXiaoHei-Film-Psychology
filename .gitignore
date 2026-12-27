@@ -1,0 +1,26 @@
+# Personal, local-only and generated material
+.DS_Store
+.idea/
+.vscode/
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+*.zip
+*.srt
+*.ass
+*.vtt
+*.mp4
+*.mkv
+*.mov
+*.pdf
+*.doc
+*.docx
+*.pages
+*封面*
+*提交版*
+*给Gemini.md
+Gemini交接/
+仅本地/
