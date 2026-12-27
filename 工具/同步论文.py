@@ -22,6 +22,33 @@ PARTS = {
 }
 ANCHOR = re.compile(r'^<a name="([^"\n]+)"></a>[ \t]*$', re.M)
 NOTE = re.compile(r"\[\^([^\]\s]+)\]")
+QUESTION_START = "<!-- 写作问题开始 -->"
+QUESTION_END = "<!-- 写作问题结束 -->"
+QUESTION_TITLE = "<summary><strong>写作问题</strong>"
+
+
+def detach_questions(key, text):
+    """只从分稿标题下取出完整的问题区。正文继续使用原来的同步基线。"""
+    text = clean(text)
+    if not any(token in text for token in (QUESTION_START, QUESTION_END, QUESTION_TITLE)):
+        return text, ""
+    head, start, rest = text.partition(QUESTION_START)
+    inside, end, body = rest.partition(QUESTION_END)
+    if (text.count(QUESTION_START) != 1 or text.count(QUESTION_END) != 1
+            or not re.fullmatch(r"# [^\n]+\n\n", head)
+            or not re.match(r"\n<details(?: open)?>\n" + re.escape(QUESTION_TITLE), inside)
+            or not inside.endswith("\n</details>\n")
+            or inside.count("</details>") != 1 or inside.count(QUESTION_TITLE) != 1
+            or not body.startswith("\n")):
+        raise ValueError(f"{PARTS[key]} 的写作问题区不完整，请检查标题下的起止标记。")
+    return clean(head.rstrip("\n") + body), start + inside + end
+
+
+def restore_questions(text, questions):
+    if not questions:
+        return text
+    head, _, body = text.partition("\n")
+    return head + "\n\n" + questions + "\n" + body
 
 
 def clean(text):
@@ -33,6 +60,8 @@ def fingerprint(text):
 
 
 def validate(key, text):
+    if any(token in text for token in (QUESTION_START, QUESTION_END, QUESTION_TITLE)):
+        raise ValueError(f"{PARTS[key]} 的写作问题只能留在分稿中，不能写入主稿。")
     if not text.startswith("# ") or ANCHOR.search(text):
         raise ValueError(f"{PARTS[key]} 的标题或分节标记有误")
     definitions = re.findall(r"^ {0,3}\[\^([^\]\s]+)\]:", text, re.M)
@@ -94,8 +123,9 @@ def sync(write):
     original = {p: p.read_text(encoding="utf-8") for p in sources}
     common = json.loads(original[STATE])
     parts = split(original[MASTER])
+    questions = {}
     for key, path in paths.items():
-        local = clean(original[path])
+        local, questions[key] = detach_questions(key, original[path])
         if parts[key] == local:
             continue
         if fingerprint(parts[key]) == common.get(key):
@@ -107,12 +137,12 @@ def sync(write):
             raise ValueError(f"{PARTS[key]} 在两边都有修改，请先人工对照这一节。")
 
     baseline = {key: fingerprint(text) for key, text in parts.items()}
-    desired = {p: parts[key] for key, p in paths.items()}
+    desired = {p: restore_questions(parts[k], questions[k]) for k, p in paths.items()}
     desired[MASTER] = assemble(parts)
     desired[STATE] = json.dumps(baseline, indent=2) + "\n"
     changes = {p: text for p, text in desired.items() if text != original[p]}
     if not changes:
-        print("主稿与七份分稿一致。")
+        print("主稿与七份分稿的正文一致。")
         return 0
     if not write:
         print("待更新", "、".join(p.name for p in changes), "（仅检查）")
